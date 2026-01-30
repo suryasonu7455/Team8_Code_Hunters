@@ -3,15 +3,10 @@ import axios from 'axios';
 import './SecurityVerification.css';
 
 function SecurityVerification() {
-  const [phase, setPhase] = useState('search'); // search, verify, result
+  const [phase, setPhase] = useState('camera'); // camera, result
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
-  const [success, setSuccess] = useState(null);
   const [cameraActive, setCameraActive] = useState(false);
-
-  const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [selectedUser, setSelectedUser] = useState(null);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -19,61 +14,40 @@ function SecurityVerification() {
 
   const [verificationResult, setVerificationResult] = useState(null);
 
-  const searchUsers = async (e) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) {
-      setError('❌ Please enter a name or email to search');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-    setSuccess(null);
-
-    try {
-      const response = await axios.get(
-        `/api/enrollment/search-users?query=${encodeURIComponent(searchQuery)}`
-      );
-
-      if (response.data.success) {
-        setSearchResults(response.data.users);
-        if (response.data.users.length === 0) {
-          setError('❌ No users found. They may need to enroll first.');
-        }
-      } else {
-        setError('❌ Search failed');
-      }
-    } catch (err) {
-      setError(`❌ ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const selectUserForVerification = (user) => {
-    setSelectedUser(user);
-    setSearchResults([]);
-    setSearchQuery('');
-    setPhase('verify');
-    setError(null);
-    setSuccess(null);
-  };
-
   const startCamera = async () => {
     try {
       setError(null);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
-        }
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+      console.log('🎥 Starting camera for verification...');
+      
+      // Check if mediaDevices API is available
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setError('❌ Camera not available. Please access via localhost:3000 instead of IP address (or use HTTPS)');
+        return;
       }
+      
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: false
+      });
+
+      console.log('✅ Camera stream obtained');
+      streamRef.current = stream;
+      
+      // Show camera UI first
       setCameraActive(true);
+      
+      // Set stream after UI is ready
+      setTimeout(() => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play()
+            .then(() => console.log('✅ Video playing'))
+            .catch(err => console.error('Play error:', err));
+        }
+      }, 100);
+      
     } catch (err) {
+      console.error('❌ Camera error:', err);
       setError('❌ Camera access denied. Please allow camera permissions.');
     }
   };
@@ -96,6 +70,7 @@ function SecurityVerification() {
 
     setLoading(true);
     setError(null);
+    console.log('📸 Capturing photo for verification...');
 
     try {
       canvas.width = video.videoWidth;
@@ -112,26 +87,23 @@ function SecurityVerification() {
 
         try {
           const formData = new FormData();
-          formData.append('face_image', blob);
-          formData.append('user_id', selectedUser._id);
+          formData.append('face_image', blob, 'face_capture.jpg');
 
+          console.log('🔍 Matching face against all enrolled users...');
           const response = await axios.post(
-            '/api/enrollment/verify-user',
+            'http://localhost:5000/api/enrollment/verify-access',
             formData,
             { headers: { 'Content-Type': 'multipart/form-data' } }
           );
 
+          console.log('📊 Verification response:', response.data);
           setVerificationResult(response.data);
           setPhase('result');
           stopCamera();
 
-          if (response.data.match) {
-            setSuccess('✅ Face matched! Ready to grant/deny access.');
-          } else {
-            setError('❌ Face does not match. Access denied.');
-          }
         } catch (err) {
-          setError(`❌ ${err.response?.data?.error || err.message}`);
+          console.error('❌ Verification error:', err);
+          setError(`❌ ${err.response?.data?.message || err.message}`);
         } finally {
           setLoading(false);
         }
@@ -143,18 +115,23 @@ function SecurityVerification() {
   };
 
   const grantAccess = async () => {
+    if (!verificationResult || !verificationResult.user) {
+      setError('❌ No user to grant access to');
+      return;
+    }
+
     setLoading(true);
     try {
-      const response = await axios.post('/api/enrollment/grant-access', {
-        user_id: selectedUser._id,
-        verification_id: verificationResult.verification_id,
-        notes: 'Verified by security officer'
+      const response = await axios.post('http://localhost:5000/api/enrollment/grant-access', {
+        user_id: verificationResult.user.id,
+        user_name: verificationResult.user.name,
+        confidence: verificationResult.confidence,
+        notes: 'Access granted by security'
       });
 
       if (response.data.success) {
-        setSuccess(`✅ Access GRANTED to ${selectedUser.name}`);
-        setError(null);
-        setTimeout(() => resetVerification(), 3000);
+        alert(`✅ Access GRANTED to ${verificationResult.user.name}`);
+        resetVerification();
       }
     } catch (err) {
       setError(`❌ ${err.message}`);
@@ -166,16 +143,17 @@ function SecurityVerification() {
   const denyAccess = async () => {
     setLoading(true);
     try {
-      const response = await axios.post('/api/enrollment/deny-access', {
-        user_id: selectedUser._id,
-        verification_id: verificationResult.verification_id,
-        notes: 'Denied by security officer'
+      const userName = verificationResult?.user?.name || 'Unknown';
+      const response = await axios.post('http://localhost:5000/api/enrollment/deny-access', {
+        user_id: verificationResult?.user?.id || null,
+        user_name: userName,
+        confidence: verificationResult?.confidence || 0,
+        notes: 'Access denied by security'
       });
 
       if (response.data.success) {
-        setError(`⛔ Access DENIED to ${selectedUser.name}`);
-        setSuccess(null);
-        setTimeout(() => resetVerification(), 3000);
+        alert(`⛔ Access DENIED to ${userName}`);
+        resetVerification();
       }
     } catch (err) {
       setError(`❌ ${err.message}`);
@@ -185,177 +163,132 @@ function SecurityVerification() {
   };
 
   const resetVerification = () => {
-    setPhase('search');
-    setSelectedUser(null);
+    setPhase('camera');
     setVerificationResult(null);
-    setSearchQuery('');
     setError(null);
-    setSuccess(null);
+    stopCamera();
   };
 
   return (
     <div className="verification-container">
       <div className="verification-header">
-        <h1>🔒 Security Verification Portal</h1>
-        <p>Verify user identity and grant/deny access</p>
+        <h1>🔒 Face Verification</h1>
+        <p>Instant AI-powered identity verification</p>
       </div>
 
       {error && <div className="error-banner">{error}</div>}
-      {success && <div className="success-banner">{success}</div>}
 
-      {/* Phase 1: Search User */}
-      {phase === 'search' && (
+      {/* Camera Phase */}
+      {phase === 'camera' && (
         <div className="verification-card">
-          <h2>🔍 Search User</h2>
-          <p>Find registered users to verify</p>
+          <h2>📹 Verify Identity</h2>
+          <p>Position your face in the camera to verify access</p>
 
-          <form onSubmit={searchUsers}>
-            <div className="search-box">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Enter name or email..."
-                className="search-input"
-              />
-              <button type="submit" disabled={loading} className="btn-search">
-                {loading ? '🔍 Searching...' : '🔍 Search'}
-              </button>
-            </div>
-          </form>
+          <div className="camera-section">
+            {!cameraActive ? (
+              <div className="camera-placeholder">
+                <div className="camera-icon">📷</div>
+                <p>Click Start Camera to begin verification</p>
+                <button onClick={startCamera} className="btn-primary">
+                  🎥 Start Camera
+                </button>
+              </div>
+            ) : (
+              <div className="camera-active">
+                <div className="camera-container">
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    onLoadedMetadata={(e) => {
+                      console.log('📹 Video metadata loaded');
+                      e.target.play().catch(err => console.error('Play error:', err));
+                    }}
+                    onPlay={() => console.log('✅ Video playing')}
+                    onError={(e) => console.error('❌ Video error:', e)}
+                  />
+                  <div className="face-guide-oval"></div>
+                </div>
+                <canvas ref={canvasRef} style={{ display: 'none' }}></canvas>
 
-          {searchResults.length > 0 && (
-            <div className="results-list">
-              <h3>Found {searchResults.length} user(s):</h3>
-              {searchResults.map((user) => (
-                <div key={user._id} className="user-result">
-                  <div className="result-info">
-                    <h4>{user.name}</h4>
-                    <p>📧 {user.email}</p>
-                    <p>📱 {user.phone}</p>
-                    <p>🏠 {user.unit}</p>
-                    <p className="proof-type">
-                      {user.proof_type === 'national_id' && '🆔 National ID'}
-                      {user.proof_type === 'passport' && '📕 Passport'}
-                      {user.proof_type === 'license' && '🚗 License'}
-                      {user.proof_type === 'voter_id' && '🗳️ Voter ID'}
-                      {user.proof_type === 'employee_card' && '💼 Employee Card'}
-                    </p>
-                  </div>
+                <div className="camera-controls">
                   <button
-                    className="btn-select"
-                    onClick={() => selectUserForVerification(user)}
+                    onClick={captureAndVerify}
+                    disabled={loading}
+                    className="btn-capture"
                   >
-                    Select →
+                    {loading ? '⏳ Verifying...' : '📸 Capture & Verify'}
+                  </button>
+                  <button onClick={stopCamera} className="btn-secondary">
+                    ❌ Cancel
                   </button>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
-      {/* Phase 2: Verify */}
-      {phase === 'verify' && selectedUser && (
-        <div className="verification-card">
-          <div className="user-header">
-            <h2>✅ Verifying: {selectedUser.name}</h2>
-            <button className="btn-back" onClick={() => resetVerification()}>
-              ← Back to Search
-            </button>
-          </div>
+      {/* Result Phase */}
+      {phase === 'result' && verificationResult && (
+        <div className="verification-card result-card">
+          <h2>📊 Verification Result</h2>
 
-          <div className="verification-info">
-            <p><strong>Email:</strong> {selectedUser.email}</p>
-            <p><strong>Phone:</strong> {selectedUser.phone}</p>
-            <p><strong>Unit:</strong> {selectedUser.unit}</p>
-            <p><strong>Status:</strong> <span className="status-badge active">{selectedUser.status}</span></p>
-          </div>
+          {verificationResult.match ? (
+            <div className="result-match">
+              <div className="success-icon">✅</div>
+              <h3>Face Matched!</h3>
+              <div className="user-info">
+                <p><strong>Name:</strong> {verificationResult.user.name}</p>
+                <p><strong>Email:</strong> {verificationResult.user.email}</p>
+                <p><strong>Unit:</strong> {verificationResult.user.unit}</p>
+                <div className="confidence-score">
+                  <span>Confidence:</span>
+                  <strong>{Math.round(verificationResult.confidence * 100)}%</strong>
+                </div>
+              </div>
 
-          {!cameraActive ? (
-            <div className="camera-starter">
-              <p className="instruction">Capture the person's face to verify</p>
-              <button className="btn-primary" onClick={startCamera}>
-                📷 Start Camera
-              </button>
+              <div className="decision-buttons">
+                <button
+                  onClick={grantAccess}
+                  disabled={loading}
+                  className="btn-grant"
+                >
+                  {loading ? '⏳ Processing...' : '✅ Grant Access'}
+                </button>
+                <button
+                  onClick={denyAccess}
+                  disabled={loading}
+                  className="btn-deny"
+                >
+                  {loading ? '⏳ Processing...' : '⛔ Deny Access'}
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="camera-verification">
-              <div className="video-container">
-                <video ref={videoRef} autoPlay playsInline muted />
-                <canvas ref={canvasRef} style={{ display: 'none' }} />
-                <div className="camera-overlay">
-                  <div className="face-guide">Position face in frame</div>
-                </div>
-              </div>
+            <div className="result-no-match">
+              <div className="error-icon">❌</div>
+              <h3>No Match Found</h3>
+              <p>{verificationResult.message || 'Face not recognized in the system'}</p>
 
-              <div className="verification-controls">
+              <div className="decision-buttons">
                 <button
-                  className="btn-capture"
-                  onClick={captureAndVerify}
+                  onClick={denyAccess}
                   disabled={loading}
+                  className="btn-deny"
                 >
-                  {loading ? '⏳ Verifying...' : '📸 Capture & Verify'}
+                  {loading ? '⏳ Processing...' : '⛔ Deny Access'}
                 </button>
-                <button className="btn-secondary" onClick={stopCamera}>
-                  Cancel
+                <button
+                  onClick={resetVerification}
+                  className="btn-secondary"
+                >
+                  🔄 Try Again
                 </button>
               </div>
             </div>
           )}
-        </div>
-      )}
-
-      {/* Phase 3: Result */}
-      {phase === 'result' && verificationResult && (
-        <div className="verification-card">
-          <h2>{verificationResult.match ? '✅ Match Found!' : '❌ No Match'}</h2>
-
-          <div className="result-details">
-            <div className="match-score">
-              <p><strong>Similarity Score:</strong></p>
-              <div className="score-bar">
-                <div
-                  className={`score-fill ${verificationResult.match ? 'high' : 'low'}`}
-                  style={{
-                    width: `${(verificationResult.confidence || 0) * 100}%`
-                  }}
-                ></div>
-              </div>
-              <p className="score-value">{((verificationResult.confidence || 0) * 100).toFixed(1)}%</p>
-            </div>
-
-            {verificationResult.match && (
-              <div className="decision-section">
-                <p className="decision-question">Grant access to {selectedUser.name}?</p>
-                <div className="decision-buttons">
-                  <button
-                    className="btn-grant"
-                    onClick={grantAccess}
-                    disabled={loading}
-                  >
-                    ✅ Grant Access
-                  </button>
-                  <button
-                    className="btn-deny"
-                    onClick={denyAccess}
-                    disabled={loading}
-                  >
-                    ⛔ Deny Access
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {!verificationResult.match && (
-              <div className="deny-section">
-                <p className="deny-message">⚠️ Face does not match registered user.</p>
-                <button className="btn-primary" onClick={() => resetVerification()}>
-                  Search Another User
-                </button>
-              </div>
-            )}
-          </div>
         </div>
       )}
     </div>

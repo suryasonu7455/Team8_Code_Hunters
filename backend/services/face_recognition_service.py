@@ -5,7 +5,7 @@
 
 def extract_face_embedding(image_path):
     """
-    Extract face embedding from an image using OpenCV face detector
+    Extract face embedding from an image using OpenCV Haar Cascade
     
     Args:
         image_path: Path to the image file
@@ -17,34 +17,41 @@ def extract_face_embedding(image_path):
         # Load image
         image = cv2.imread(image_path)
         if image is None:
+            print(f'❌ Failed to load image: {image_path}')
             return None
         
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         
-        # Use OpenCV's DNN face detector
-        net = cv2.dnn.readNetFromCaffe(
-            "c:\\Users\\gamer\\OneDrive\\Desktop\\Project-2.0\\.venv\\Lib\\site-packages\\cv2\\data\\opencv_face_detection_uint8.pb",
-            "c:\\Users\\gamer\\OneDrive\\Desktop\\Project-2.0\\.venv\\Lib\\site-packages\\cv2\\data\\opencv_face_detection_uint8.pbtxt"
-        )
-        
-        # If DNN model not found, fall back to Haar Cascade
+        # Use Haar Cascade face detector (reliable, always available)
         face_cascade = cv2.CascadeClassifier(
             cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
         )
-        faces = face_cascade.detectMultiScale(gray, 1.1, 4)
+        faces = face_cascade.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(30, 30))
         
         if len(faces) == 0:
+            print('❌ No face detected in image')
             return None
         
-        # Use the first detected face
-        (x, y, w, h) = faces[0]
+        print(f'✅ Detected {len(faces)} face(s)')
+        
+        # Use the largest face
+        (x, y, w, h) = max(faces, key=lambda f: f[2] * f[3])
         face_roi = image[y:y+h, x:x+w]
         
-        # Generate a simple embedding from face region (histogram-based)
-        face_gray = cv2.cvtColor(face_roi, cv2.COLOR_BGR2GRAY)
-        embedding = cv2.calcHist([face_gray], [0], None, [128], [0, 256])
-        embedding = embedding.flatten() / 255.0
+        # Resize to standard size
+        face_resized = cv2.resize(face_roi, (128, 128))
+        face_gray = cv2.cvtColor(face_resized, cv2.COLOR_BGR2GRAY)
         
+        # Generate embedding from face region (histogram-based)
+        embedding = cv2.calcHist([face_gray], [0], None, [128], [0, 256])
+        embedding = embedding.flatten()
+        
+        # Normalize
+        norm = np.linalg.norm(embedding)
+        if norm > 0:
+            embedding = embedding / norm
+        
+        print(f'✅ Face embedding extracted: shape {embedding.shape}')
         return embedding
             
     except Exception as e:

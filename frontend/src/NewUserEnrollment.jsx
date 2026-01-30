@@ -50,29 +50,51 @@ function NewUserEnrollment({ onSuccess }) {
   const startCamera = async () => {
     try {
       setError(null);
+      console.log('🎥 Requesting camera access...');
+      
+      // Check if mediaDevices API is available
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setError('❌ Camera not available. Please access via localhost:3000 instead of IP address (or use HTTPS)');
+        return;
+      }
+      
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { 
-          width: { ideal: 1280, min: 640 },
-          height: { ideal: 720, min: 480 },
-          facingMode: 'user',
-          focusMode: 'continuous',
-          zoom: 1
-        },
+        video: { facingMode: 'user' },
         audio: false
       });
+
+      console.log('✅ Stream obtained:', stream.getTracks());
       streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        videoRef.current.setAttribute('playsinline', 'true');
-        // Wait for video to load
-        videoRef.current.onloadedmetadata = () => {
-          videoRef.current.play().catch(e => console.log('Play error:', e));
-          setCameraActive(true);
-        };
-      }
+      
+      // CRITICAL: Show camera UI first
+      setCameraActive(true);
+      
+      // Wait for video element to be in DOM
+      setTimeout(() => {
+        const video = videoRef.current;
+        if (video) {
+          console.log('📹 Setting video stream...');
+          video.srcObject = stream;
+          
+          // Force play
+          video.play()
+            .then(() => console.log('✅ Video playing'))
+            .catch(err => {
+              console.log('⚠️ Play failed, trying onloadedmetadata...');
+              video.onloadedmetadata = () => {
+                video.play()
+                  .then(() => console.log('✅ Video now playing'))
+                  .catch(e => console.error('❌ Play error:', e));
+              };
+            });
+        } else {
+          console.error('❌ Video element not found');
+        }
+      }, 100);
+      
     } catch (err) {
-      setError('❌ Camera access denied. Please allow camera permissions in browser settings.');
-      console.error('Camera error:', err);
+      console.error('❌ Camera error:', err.name, err.message);
+      setError(`❌ Camera Error: ${err.message}`);
     }
   };
 
@@ -88,56 +110,38 @@ function NewUserEnrollment({ onSuccess }) {
     const video = videoRef.current;
     const canvas = canvasRef.current;
 
-    if (!video) {
-      setError('❌ Video element not found. Please refresh and try again.');
-      return;
-    }
-
-    // Wait for video to be ready
-    if (video.readyState !== video.HAVE_ENOUGH_DATA) {
-      setError('⏳ Camera is loading... Please wait a moment.');
-      setTimeout(capturePhoto, 500);
-      return;
-    }
-
-    if (!video.videoWidth || !video.videoHeight) {
-      setError('❌ Camera feed not ready. Please wait and try again.');
-      setTimeout(capturePhoto, 500);
+    if (!video || !canvas) {
+      setError('❌ Camera not ready');
       return;
     }
 
     try {
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      
-      if (!ctx) {
-        setError('❌ Canvas error. Please refresh and try again.');
+
+      if (!canvas.width || !canvas.height) {
+        setError('⏳ Camera still loading...');
+        setTimeout(capturePhoto, 500);
         return;
       }
 
-      // Simple draw - no mirroring for backend processing
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      
-      canvas.toBlob(
-        (blob) => {
-          if (blob) {
-            console.log('Photo captured, blob size:', blob.size);
-            setCapturedPhoto(blob);
-            setPhotoPreview(URL.createObjectURL(blob));
-            stopCamera();
-            setStep(3); // Go to review
-            setError(null);
-          } else {
-            setError('❌ Failed to capture photo. Please try again.');
-          }
-        },
-        'image/jpeg',
-        0.9
-      );
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0);
+
+      canvas.toBlob((blob) => {
+        if (blob) {
+          console.log('✅ Photo captured:', blob.size, 'bytes');
+          setCapturedPhoto(blob);
+          setPhotoPreview(URL.createObjectURL(blob));
+          stopCamera();
+          setStep(3);
+        } else {
+          setError('❌ Failed to capture');
+        }
+      }, 'image/jpeg', 0.85);
     } catch (err) {
-      setError(`❌ Capture error: ${err.message}`);
-      console.error('Capture error:', err);
+      console.error('❌ Capture error:', err);
+      setError(`❌ ${err.message}`);
     }
   };
 
@@ -298,7 +302,15 @@ function NewUserEnrollment({ onSuccess }) {
           {!cameraActive ? (
             <div className="camera-starter">
               <div className="camera-icon">📷</div>
-              <button className="btn-primary" onClick={startCamera}>
+              <p style={{color: '#666', marginBottom: '20px', fontSize: '14px'}}>Click to start your device camera</p>
+              <button 
+                className="btn-primary" 
+                onClick={() => {
+                  console.log('🔴 Start Camera button clicked!');
+                  startCamera();
+                }}
+                style={{cursor: 'pointer'}}
+              >
                 Start Camera
               </button>
             </div>
@@ -307,10 +319,21 @@ function NewUserEnrollment({ onSuccess }) {
               <div className="video-container">
                 <video
                   ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  autoPlay={true}
+                  playsInline={true}
+                  muted={true}
+                  style={{ 
+                    width: '100%', 
+                    height: '100%', 
+                    objectFit: 'cover',
+                    backgroundColor: '#000'
+                  }}
+                  onLoadedMetadata={() => console.log('📹 Video metadata loaded')}
+                  onPlay={() => console.log('📹 Video playing')}
+                  onError={(e) => {
+                    console.error('📹 Video error:', e);
+                    setError('❌ Video playback error');
+                  }}
                 />
                 <canvas ref={canvasRef} style={{ display: 'none' }} />
                 <div className="camera-guide">
