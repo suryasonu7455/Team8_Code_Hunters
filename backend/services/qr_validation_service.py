@@ -10,7 +10,6 @@ import hmac
 from datetime import datetime, timedelta
 from typing import Dict, Tuple, Optional
 import logging
-from cryptography.fernet import Fernet
 import os
 
 logging.basicConfig(level=logging.INFO)
@@ -168,21 +167,20 @@ class QRValidationService:
         
         suspicious_indicators = []
         
-        # Check for impossible time gaps (same credential used in different locations)
+        # Check for impossible time gaps (same credential used in different entry points)
         for i in range(len(sorted_logs) - 1):
             log1 = sorted_logs[i]
             log2 = sorted_logs[i + 1]
             
             time_diff = (log2.timestamp - log1.timestamp).total_seconds() / 60
             
-            # If same credential used at different locations within 5 minutes
-            if (log1.last_used_location != log2.last_used_location and 
-                time_diff < 5):
+            # If same credential used at different entry points within 5 minutes
+            if (getattr(log1, 'entry_point', None) != getattr(log2, 'entry_point', None) and time_diff < 5):
                 suspicious_indicators.append({
                     'type': 'IMPOSSIBLE_LOCATION_JUMP',
                     'time_gap_minutes': time_diff,
-                    'location1': log1.last_used_location,
-                    'location2': log2.last_used_location
+                    'location1': getattr(log1, 'entry_point', None),
+                    'location2': getattr(log2, 'entry_point', None)
                 })
         
         # Check for unusual frequency

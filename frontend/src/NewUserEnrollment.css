@@ -1,6 +1,8 @@
 .enrollment-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: radial-gradient(900px 520px at 18% 0%, rgba(59, 130, 246, 0.20), transparent 60%),
+    radial-gradient(900px 520px at 92% 10%, rgba(139, 92, 246, 0.18), transparent 55%),
+    linear-gradient(180deg, #0b1020 0%, #070a14 100%);
   padding: 40px 20px;
   display: flex;
   flex-direction: column;
@@ -22,11 +24,17 @@
 .enrollment-header h1 {
   font-size: 36px;
   margin-bottom: 10px;
+  background: linear-gradient(90deg, #60a5fa, #a78bfa, #ec4899);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-weight: 900;
 }
 
 .enrollment-header p {
   font-size: 18px;
   opacity: 0.9;
+  color: rgba(148, 163, 184, 0.95);
 }
 
 .progress-bar {
@@ -41,20 +49,21 @@
   width: 50px;
   height: 50px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(2, 6, 23, 0.25);
   color: white;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: bold;
   font-size: 18px;
-  border: 2px solid white;
+  border: 2px solid rgba(148, 163, 184, 0.35);
   transition: all 0.3s;
 }
 
 .progress-bar .step.active {
-  background: white;
-  color: #667eea;
+  background: rgba(59, 130, 246, 0.22);
+  color: white;
+  border-color: rgba(99, 102, 241, 0.6);
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
 }
 
@@ -78,12 +87,14 @@
 }
 
 .enrollment-section {
-  background: white;
-  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.82), rgba(15, 23, 42, 0.64));
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 18px;
   padding: 40px;
   max-width: 600px;
   width: 100%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
   animation: fadeIn 0.5s;
 }
 
@@ -93,13 +104,13 @@
 }
 
 .enrollment-section h2 {
-  color: #333;
+  color: #e5e7eb;
   margin-bottom: 25px;
   font-size: 24px;
 }
 
 .instruction {
-  color: #666;
+  color: #94a3b8;
   margin-bottom: 30px;
   font-size: 16px;
 }
@@ -111,7 +122,7 @@
 .form-group label {
   display: block;
   margin-bottom: 8px;
-  color: #333;
+  color: #e5e7eb;
   font-weight: 600;
 }
 
@@ -119,7 +130,9 @@
 .form-group select {
   width: 100%;
   padding: 12px 15px;
-  border: 2px solid #e5e7eb;
+  background: rgba(2, 6, 23, 0.35);
+  color: #e5e7eb;
+  border: 2px solid rgba(148, 163, 184, 0.18);
   border-radius: 8px;
   font-size: 16px;
   transition: all 0.3s;
@@ -128,8 +141,12 @@
 .form-group input:focus,
 .form-group select:focus {
   outline: none;
-  border-color: #667eea;
-  box-shadow: 0 0 0 3px rgba(102, 126, 234, 0.1);
+  border-color: rgba(99, 102, 241, 0.75);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.18);
+}
+
+.form-group input::placeholder {
+  color: rgba(148, 163, 184, 0.75);
 }
 
 .camera-starter {
@@ -213,14 +230,14 @@
 }
 
 .btn-primary {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
   color: white;
-  box-shadow: 0 4px 15px rgba(102, 126, 234, 0.3);
+  box-shadow: 0 8px 26px rgba(37, 99, 235, 0.25);
 }
 
 .btn-primary:hover:not(:disabled) {
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+  box-shadow: 0 12px 30px rgba(37, 99, 235, 0.32);
 }
 
 .btn-primary:disabled {
@@ -229,12 +246,27 @@
 }
 
 .btn-secondary {
-  background: #e5e7eb;
-  color: #333;
+  background: rgba(148, 163, 184, 0.12);
+  color: #e5e7eb;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+@media (max-width: 640px) {
+  .enrollment-container {
+    padding: 28px 14px;
+  }
+
+  .enrollment-section {
+    padding: 26px 18px;
+  }
+
+  .progress-bar {
+    gap: 16px;
+  }
 }
 
 .btn-secondary:hover {
-  background: #d1d5db;
+  background: rgba(148, 163, 184, 0.18);
 }
 
 .btn-capture {
@@ -255,31 +287,32 @@
 
 .review-info,
 .review-photo {
-  background: #f9fafb;
+  background: rgba(2, 6, 23, 0.25);
+  border: 1px solid rgba(148, 163, 184, 0.12);
   padding: 20px;
   border-radius: 8px;
 }
 
 .review-info h3,
 .review-photo h3 {
-  color: #333;
+  color: #e5e7eb;
   margin-bottom: 15px;
 }
 
 .review-info p {
-  color: #666;
+  color: #cbd5e1;
   margin-bottom: 8px;
   font-size: 14px;
 }
 
 .review-info strong {
-  color: #333;
+  color: #e5e7eb;
 }
 
 .review-photo img {
   width: 100%;
   border-radius: 8px;
-  border: 2px solid #e5e7eb;
+  border: 2px solid rgba(148, 163, 184, 0.18);
 }
 
 .review-buttons {
@@ -308,13 +341,14 @@
 }
 
 .success-message {
-  color: #666;
+  color: #cbd5e1;
   font-size: 18px;
   margin: 15px 0 30px;
 }
 
 .success-details {
-  background: #f0fdf4;
+  background: rgba(16, 185, 129, 0.10);
+  border: 1px solid rgba(16, 185, 129, 0.18);
   padding: 20px;
   border-radius: 8px;
   margin-bottom: 30px;

@@ -7,6 +7,7 @@ from flask import Blueprint, request, jsonify
 from datetime import datetime
 import logging
 import json
+import os
 
 # Import db and models
 from database.models import db, User, Credential, AccessLog, SuspiciousActivity
@@ -17,176 +18,276 @@ access_bp = Blueprint('access', __name__)
 
 @access_bp.route('/verify-access', methods=['POST'])
 def verify_access():
+    # DEBUG: Log incoming files and form fields
+    print('--- /verify-access DEBUG ---')
+    print('request.files:', list(request.files.keys()))
+    print('request.form:', dict(request.form))
+    print('request.content_type:', request.content_type)
+    print('--------------------------')
     """
-    Main access verification endpoint - verifies face + credential + behavior
-    Expected JSON:
-    {
-        "user_id": 1,
-        "credential_type": "qr_code",
-        "qr_data": "...",
-        "live_image_path": "/path/to/image",
-        "entry_point": "Main Gate"
-    }
+    Main access verification endpoint - verifies face against enrolled user.
+
+        Supported inputs:
+        - JSON (base64 data URL):
+            {
+                "user_id": 1,                      // optional
+                "live_image_path": "data:image/jpeg;base64,...",
+                "face_image_data": "data:image/jpeg;base64,...", // alias
+                "entry_point": "Web"              // optional
+            }
+        - multipart/form-data:
+            user_id=<id>                          // optional
+            face_images=<file> (repeat 3-8 times) // preferred for liveness
+            face_image=<file>                     // legacy single image
+            entry_point=<optional>
     """
+    temp_image_path = None
+    temp_frame_paths = []
     try:
-        data = request.get_json()
-        
-        user_id = data.get('user_id')
-        credential_data = data.get('qr_data') or data.get('credential_id')
-        live_image_path = data.get('live_image_path')
-        entry_point = data.get('entry_point', 'Unknown')
-        
+        data = request.get_json(silent=True) or {}
+
+        # Accept both JSON and multipart.
+        # If user_id is omitted, we do 1:N recognition (identify the person).
+        user_id = data.get('user_id') or request.form.get('user_id')
+        entry_point = data.get('entry_point') or request.form.get('entry_point') or 'Web'
+        live_image_path = data.get('live_image_path') or data.get('face_image_data')
+
+        if user_id is not None and user_id != '':
+            try:
+                user_id = int(user_id)
+            except Exception:
+                return jsonify({'error': 'Invalid user_id'}), 400
+        else:
+            user_id = None
+
+        # If multipart, save file(s) to temp paths
+        import tempfile
+        temp_dir = tempfile.gettempdir()
+
+        # Preferred: multiple frames for liveness
+        frame_files = request.files.getlist('face_images') if request.files else []
+        if frame_files:
+            for idx, f in enumerate(frame_files[:8]):
+                if not f or f.filename == '':
+                    continue
+                p = os.path.join(temp_dir, f'verify_frame_{idx}_{datetime.now().timestamp()}.jpg')
+                f.save(p)
+                temp_frame_paths.append(p)
+        elif 'face_image' in request.files:
+            f = request.files['face_image']
+            if not f or f.filename == '':
+                return jsonify({'error': 'Face image not provided'}), 400
+            temp_image_path = os.path.join(temp_dir, f'verify_{datetime.now().timestamp()}.jpg')
+            f.save(temp_image_path)
+            live_image_path = temp_image_path
+
         # Handle base64 images
-        temp_image_path = None
-        if live_image_path and live_image_path.startswith('data:image'):
+        if live_image_path and isinstance(live_image_path, str) and live_image_path.startswith('data:image'):
             import base64
             import os
             import tempfile
-            # Extract base64 data
             image_data = live_image_path.split(',')[1]
             image_bytes = base64.b64decode(image_data)
-            # Save to temp file
             temp_dir = tempfile.gettempdir()
-            temp_image_path = os.path.join(temp_dir, f'verify_{user_id}_{datetime.now().timestamp()}.jpg')
+            temp_image_path = os.path.join(temp_dir, f'verify_{datetime.now().timestamp()}.jpg')
             with open(temp_image_path, 'wb') as f:
                 f.write(image_bytes)
             live_image_path = temp_image_path
-        
-        # Lazy-load heavy services only when endpoint is called
-        from services.qr_validation_service import QRValidationService
-        from services.face_recognition_service import FaceRecognitionService
-        from services.anomaly_detection_service import AnomalyDetectionService
-        qr_service = QRValidationService()
-        face_service = FaceRecognitionService()
-        anomaly_service = AnomalyDetectionService()
 
-        # Step 1: Validate credential
-        credential_valid = False
-        credential_id = None
-        
-        if data.get('credential_type') == 'qr_code':
-            is_valid, validation_result = qr_service.validate_qr_code(credential_data)
-            if is_valid:
-                credential_valid = True
-                user_id = validation_result['user_id']
-                credential_id = validation_result['credential_id']
-        
-        # Step 2: Load user
-        user = User.query.get(user_id)
-        if not user:
+        # Decide which paths we will use
+        if temp_frame_paths:
+            # We'll pick the best frame for matching after liveness check
+            live_image_path = None
+
+        if not live_image_path and not temp_frame_paths:
+            return jsonify({'error': 'Face image is required'}), 400
+
+        from services.face_recognition_service import FaceRecognitionService
+        face_service = FaceRecognitionService()
+
+        reason_codes = []
+        face_method = None
+
+        require_liveness = os.getenv('REQUIRE_LIVENESS', 'true').lower() in ('1', 'true', 'yes')
+        liveness_result = None
+
+        # Liveness / anti-replay check
+        if require_liveness:
+            if not temp_frame_paths:
+                return jsonify({
+                    'access_granted': False,
+                    'decision': 'BLOCKED',
+                    'reason_codes': ['LIVENESS_REQUIRED'],
+                    'identified_user': None,
+                    'confidence': 0.0,
+                    'timestamp': datetime.utcnow().isoformat(),
+                }), 403
+
+            liveness_result = face_service.detect_liveness_from_frames(temp_frame_paths)
+            if not liveness_result.get('is_live', False):
+                reason_codes.extend(['SPOOFING_SUSPECTED'] + list(liveness_result.get('reasons', [])))
+
+                access_log = AccessLog(
+                    user_id=None,
+                    entry_point=entry_point,
+                    access_status='denied',
+                    face_match_confidence=0.0,
+                    credential_valid=True,
+                    notes=f"Decision=BLOCKED; Reasons={','.join(reason_codes)}"
+                )
+                db.session.add(access_log)
+                db.session.flush()
+
+                suspicious = SuspiciousActivity(
+                    access_log_id=access_log.id,
+                    incident_type='spoofing_suspected',
+                    severity='high',
+                    description='Liveness checks failed; possible photo/screen replay',
+                    evidence=json.dumps({'liveness': liveness_result, 'reasons': reason_codes})
+                )
+                db.session.add(suspicious)
+                db.session.commit()
+
+                return jsonify({
+                    'access_granted': False,
+                    'decision': 'BLOCKED',
+                    'reason_codes': reason_codes,
+                    'identified_user': None,
+                    'confidence': 0.0,
+                    'liveness': liveness_result,
+                    'timestamp': datetime.utcnow().isoformat(),
+                }), 403
+
+            # Use the sharpest frame for embedding/matching
+            best_frame = face_service.pick_best_frame(temp_frame_paths)
+            if not best_frame:
+                return jsonify({
+                    'access_granted': False,
+                    'decision': 'BLOCKED',
+                    'reason_codes': ['NO_VALID_FRAMES'],
+                    'identified_user': None,
+                    'confidence': 0.0,
+                    'timestamp': datetime.utcnow().isoformat(),
+                }), 403
+            live_image_path = best_frame
+
+        # Single-frame spoofing heuristic (when liveness is disabled)
+        if not require_liveness and live_image_path:
+            spoof = face_service.detect_face_spoofing(live_image_path)
+            if spoof.get('is_spoofed'):
+                reason_codes.append('SPOOFING_SUSPECTED')
+                reason_codes.extend(spoof.get('indicators', []) or [])
+
+        live_embedding_data = face_service.extract_face_embedding(live_image_path)
+        if not live_embedding_data:
+            reason_codes.append('NO_FACE_DETECTED')
+            decision_label = 'BLOCKED'
             access_log = AccessLog(
+                user_id=None,
                 entry_point=entry_point,
                 access_status='denied',
-                notes='User not found'
+                face_match_confidence=0.0,
+                credential_valid=True,
+                notes=f"Decision={decision_label}; Reasons={','.join(reason_codes)}"
             )
             db.session.add(access_log)
-            db.session.commit()
-            return jsonify({'access_granted': False, 'reason': 'User not found'}), 401
-        
-        # Step 3: Face recognition verification
-        face_match_confidence = 0.0
-        is_face_match = False
-        
-        if user.face_embedding and live_image_path:
-            try:
-                # Get credential image path (in real system, stored in DB)
-                distance, is_match = face_service.compare_faces(
-                    live_image_path, 
-                    live_image_path  # Would use credential image in production
-                )
-                is_face_match = is_match
-                face_match_confidence = 1 - distance if distance < 1 else 0
-            except Exception as e:
-                logger.warning(f"Face verification failed: {str(e)}")
-                face_match_confidence = 0.5
-        
-        # Step 4: Anomaly detection
-        user_access_history = AccessLog.query.filter_by(user_id=user_id).order_by(
-            AccessLog.timestamp.desc()
-        ).limit(10).all()
-        
-        history_dicts = [{
-            'timestamp': log.timestamp,
-            'entry_point': log.entry_point,
-            'access_status': log.access_status,
-            'face_match_confidence': log.face_match_confidence or 0.0
-        } for log in user_access_history]
-        
-        behavioral_anomaly = anomaly_service.detect_behavioral_anomalies(user_id, history_dicts)
-        
-        # Step 5: Credential sharing detection
-        sharing_result = qr_service.detect_credential_sharing(credential_id or 0, user_access_history)
-        
-        # Step 6: Comprehensive risk scoring
-        risk_assessment = anomaly_service.score_access_risk(
-            face_match_confidence,
-            credential_valid,
-            history_dicts
-        )
-        
-        # Step 7: Make access decision
-        access_decision = risk_assessment['recommendation']
-        
-        if risk_assessment['risk_level'] == 'CRITICAL':
-            access_granted = False
-        elif risk_assessment['risk_level'] == 'HIGH':
-            access_granted = False  # Require manual verification
-        elif sharing_result['is_sharing_detected'] and sharing_result['confidence'] > 0.7:
-            access_granted = False
-        else:
-            access_granted = True
-        
-        # Step 8: Log access attempt
-        access_log = AccessLog(
-            user_id=user_id,
-            credential_id=credential_id,
-            entry_point=entry_point,
-            access_status='granted' if access_granted else 'denied',
-            face_match_confidence=face_match_confidence,
-            credential_valid=credential_valid,
-            notes=f"Risk Level: {risk_assessment['risk_level']}"
-        )
-        db.session.add(access_log)
-        
-        # Step 9: Flag suspicious activities
-        if not access_granted or risk_assessment['risk_level'] in ['HIGH', 'CRITICAL']:
-            incident_type = 'face_mismatch' if not is_face_match else (
-                'credential_sharing' if sharing_result['is_sharing_detected'] else 'anomaly'
-            )
-            
+            db.session.flush()
             suspicious = SuspiciousActivity(
-                access_log_id=None,  # Will be set after access_log is committed
-                incident_type=incident_type,
-                severity='critical' if risk_assessment['risk_level'] == 'CRITICAL' else 'high',
-                description=f"Access attempt blocked: {risk_assessment['risk_level']} risk",
-                evidence={
-                    'risk_factors': risk_assessment['risk_factors'],
-                    'face_confidence': face_match_confidence,
-                    'credential_valid': credential_valid,
-                    'behavioral_anomalies': behavioral_anomaly['indicators']
-                }
+                access_log_id=access_log.id,
+                incident_type='verification_failed',
+                severity='high',
+                description='Access attempt denied',
+                evidence=json.dumps({'reasons': reason_codes})
             )
             db.session.add(suspicious)
-        
+            db.session.commit()
+            return jsonify({
+                'access_granted': False,
+                'decision': decision_label,
+                'reason_codes': reason_codes,
+                'identified_user': None,
+                'entry_point': entry_point,
+                'timestamp': datetime.utcnow().isoformat(),
+                'liveness': liveness_result,
+            }), 403
+
+        face_method = live_embedding_data.get('method')
+
+        if user_id is not None:
+            user = User.query.get(user_id)
+            if not user:
+                return jsonify({'access_granted': False, 'reason_codes': ['USER_NOT_FOUND']}), 404
+            candidates = [user]
+        else:
+            candidates = User.query.filter(User.is_active == True, User.face_embedding.isnot(None)).all()
+            if not candidates:
+                return jsonify({'access_granted': False, 'reason_codes': ['NO_USERS_ENROLLED']}), 200
+
+        best_user = None
+        best_confidence = 0.0
+        best_verified = False
+
+        for cand in candidates:
+            if not cand or not cand.face_embedding:
+                continue
+            try:
+                stored_embedding = json.loads(cand.face_embedding)
+                comparison = face_service.compare_embeddings(live_embedding_data['embedding'], stored_embedding)
+                conf = float(comparison.get('confidence', 0.0))
+                if conf > best_confidence:
+                    best_confidence = conf
+                    best_user = cand
+                    best_verified = bool(comparison.get('verified'))
+            except Exception:
+                continue
+
+        access_granted = bool(best_user and best_verified)
+        if not access_granted:
+            reason_codes.append('FACE_MISMATCH' if user_id is not None else 'FACE_NOT_RECOGNIZED')
+
+        decision_label = 'ALLOWED' if access_granted else 'BLOCKED'
+        matched_user = best_user if access_granted else None
+
+        access_log = AccessLog(
+            user_id=(matched_user.id if matched_user else None),
+            entry_point=entry_point,
+            access_status='granted' if access_granted else 'denied',
+            face_match_confidence=float(best_confidence),
+            credential_valid=True,
+            notes=f"Decision={decision_label}; Reasons={','.join(reason_codes) if reason_codes else 'NONE'}"
+        )
+        db.session.add(access_log)
+        db.session.flush()
+
+        if not access_granted:
+            evidence_payload = {
+                'face_confidence': float(best_confidence),
+                'reasons': reason_codes,
+                'face_method': face_method,
+                'best_candidate_user_id': (best_user.id if best_user else None),
+            }
+            suspicious = SuspiciousActivity(
+                access_log_id=access_log.id,
+                incident_type='verification_failed',
+                severity='high',
+                description='Access attempt denied',
+                evidence=json.dumps(evidence_payload)
+            )
+            db.session.add(suspicious)
+
         db.session.commit()
-        
-        logger.info(f"✓ Access verification complete for user {user_id}: {access_granted}")
-        
+
         return jsonify({
             'access_granted': access_granted,
-            'user_id': user_id,
-            'user_name': user.name,
+            'decision': decision_label,
+            'reason_codes': reason_codes,
+            'identified_user': matched_user.to_dict() if matched_user else None,
+            'confidence': float(best_confidence),
             'entry_point': entry_point,
             'timestamp': datetime.utcnow().isoformat(),
+            'liveness': liveness_result,
             'verification_details': {
-                'face_match': is_face_match,
-                'face_confidence': face_match_confidence,
-                'credential_valid': credential_valid,
-                'behavioral_anomaly': behavioral_anomaly['has_anomaly'],
-                'credential_sharing_detected': sharing_result['is_sharing_detected'],
-                'risk_level': risk_assessment['risk_level'],
-                'risk_score': risk_assessment['risk_score'],
-                'recommendation': access_decision
+                'face_method': face_method,
             }
         }), 200 if access_granted else 403
     
@@ -194,6 +295,18 @@ def verify_access():
         logger.error(f"❌ Access verification failed: {str(e)}")
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
+    finally:
+        # Clean up any temporary image file we created
+        try:
+            import os
+            if temp_image_path and os.path.exists(temp_image_path):
+                os.remove(temp_image_path)
+            for p in temp_frame_paths:
+                if p and os.path.exists(p):
+                    os.remove(p)
+        except Exception:
+            pass
 
 @access_bp.route('/access-history/<int:user_id>', methods=['GET'])
 def get_access_history(user_id: int):

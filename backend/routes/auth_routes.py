@@ -14,6 +14,83 @@ logger = logging.getLogger(__name__)
 
 auth_bp = Blueprint('auth', __name__)
 
+
+@auth_bp.route('/register-and-enroll', methods=['POST'])
+def register_and_enroll():
+    """Register a new user and enroll their face in a single call.
+
+    Expects multipart/form-data:
+      name, email, phone, unit
+      face_image=<file>
+    """
+    temp_path = None
+    try:
+        if 'face_image' not in request.files:
+            return jsonify({'error': 'Face image not provided'}), 400
+
+        file = request.files['face_image']
+        if not file or file.filename == '':
+            return jsonify({'error': 'No file selected'}), 400
+
+        name = (request.form.get('name') or '').strip()
+        email = (request.form.get('email') or '').strip()
+        phone = (request.form.get('phone') or '').strip()
+        unit = (request.form.get('unit') or '').strip()
+
+        if not all([name, email, phone, unit]):
+            return jsonify({'error': 'Missing required fields'}), 400
+
+        if User.query.filter_by(email=email).first():
+            return jsonify({'error': 'User already exists with this email'}), 409
+
+        user = User(
+            name=name,
+            email=email,
+            phone=phone,
+            unit=unit,
+            resident_type='resident'
+        )
+        db.session.add(user)
+        db.session.flush()  # assign user.id without committing yet
+
+        import os
+        import tempfile
+        temp_dir = tempfile.gettempdir()
+        temp_path = os.path.join(temp_dir, f'enroll_{user.id}.jpg')
+        file.save(temp_path)
+
+        from services.face_recognition_service import FaceRecognitionService
+        face_service = FaceRecognitionService()
+        embedding_data = face_service.extract_face_embedding(temp_path)
+        if not embedding_data:
+            db.session.rollback()
+            return jsonify({'error': 'No face detected in image'}), 400
+
+        user.face_embedding = json.dumps(embedding_data['embedding'])
+        db.session.commit()
+
+        logger.info(f"✓ User registered+enrolled: {user.name} (ID: {user.id})")
+
+        return jsonify({
+            'message': 'User registered and face enrolled successfully',
+            'user_id': user.id,
+            'user': user.to_dict(),
+            'embedding_model': embedding_data.get('model', 'opencv_hist_128')
+        }), 201
+
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"❌ Register+Enroll failed: {str(e)}")
+        return jsonify({'error': str(e)}), 500
+
+    finally:
+        try:
+            import os
+            if temp_path and os.path.exists(temp_path):
+                os.remove(temp_path)
+        except Exception:
+            pass
+
 @auth_bp.route('/register-user', methods=['POST'])
 def register_user():
     """

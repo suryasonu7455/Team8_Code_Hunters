@@ -2,6 +2,14 @@
 REM Quick Backend Runner for Windows
 
 cd backend
+if not exist .venv (
+	echo Creating virtual environment at backend\.venv ...
+	python -m venv .venv
+)
+
+echo Activating virtual environment...
+call .venv\Scripts\activate.bat
+
 echo Installing dependencies...
 pip install -q -r requirements.txt 2>nul
 

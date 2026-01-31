@@ -7,6 +7,8 @@ function SecurityVerification() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [cameraActive, setCameraActive] = useState(false);
+  const [entryPoint, setEntryPoint] = useState('Main Gate');
+  const [frameCount, setFrameCount] = useState(6);
 
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -59,9 +61,38 @@ function SecurityVerification() {
     setCameraActive(false);
   };
 
-  const captureAndVerify = async () => {
+  const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+  const captureFrameBlob = async () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
+    if (!video || !canvas || !video.videoWidth) return null;
+
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(video, 0, 0);
+
+    return await new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/jpeg', 0.95);
+    });
+  };
+
+  const captureBurst = async (count) => {
+    const frames = [];
+    const n = Math.max(3, Math.min(10, Number(count) || 6));
+    for (let i = 0; i < n; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await sleep(120);
+      // eslint-disable-next-line no-await-in-loop
+      const blob = await captureFrameBlob();
+      if (blob) frames.push(blob);
+    }
+    return frames;
+  };
+
+  const captureAndVerify = async () => {
+    const video = videoRef.current;
 
     if (!video || !video.videoWidth) {
       setError('❌ Camera not ready. Please wait.');
@@ -70,94 +101,56 @@ function SecurityVerification() {
 
     setLoading(true);
     setError(null);
-    console.log('📸 Capturing photo for verification...');
+    console.log('📸 Capturing live frames for verification...');
 
     try {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0);
+      const frames = await captureBurst(frameCount);
+      if (!frames.length) {
+        setError('❌ Failed to capture frames');
+        setLoading(false);
+        return;
+      }
 
-      canvas.toBlob(async (blob) => {
-        if (!blob) {
-          setError('❌ Failed to capture photo');
-          setLoading(false);
-          return;
+      const formData = new FormData();
+      formData.append('entry_point', entryPoint);
+      frames.forEach((blob, idx) => {
+        formData.append('face_images', blob, `frame_${idx}.jpg`);
+      });
+
+      console.log('🔍 Running liveness + matching against all enrolled users...');
+      try {
+        // Always use absolute backend URL to avoid proxy/CORS issues
+        const BACKEND_URL = 'http://127.0.0.1:5000/api/access/verify-access';
+        const response = await axios.post(
+          BACKEND_URL,
+          formData,
+          { headers: { 'Content-Type': 'multipart/form-data' } }
+        );
+
+        console.log('📊 Verification response:', response.data);
+        setVerificationResult(response.data);
+        setPhase('result');
+        stopCamera();
+      } catch (err) {
+        // Extra debug info
+        console.error('❌ Verification error:', err);
+        if (err?.response) {
+          console.error('❌ Backend response:', err.response.status, err.response.statusText, err.response.data);
+        } else {
+          console.error('❌ No response from backend. Error:', err.message);
         }
-
-        try {
-          const formData = new FormData();
-          formData.append('face_image', blob, 'face_capture.jpg');
-
-          console.log('🔍 Matching face against all enrolled users...');
-          const response = await axios.post(
-            'http://localhost:5000/api/enrollment/verify-access',
-            formData,
-            { headers: { 'Content-Type': 'multipart/form-data' } }
-          );
-
-          console.log('📊 Verification response:', response.data);
-          setVerificationResult(response.data);
+        // Backend returns structured JSON for blocked/denied cases
+        if (err?.response?.data) {
+          setVerificationResult(err.response.data);
           setPhase('result');
           stopCamera();
-
-        } catch (err) {
-          console.error('❌ Verification error:', err);
-          setError(`❌ ${err.response?.data?.message || err.message}`);
-        } finally {
-          setLoading(false);
         }
-      }, 'image/jpeg', 0.95);
+        setError(`❌ ${err.response?.data?.error || err.message}`);
+      } finally {
+        setLoading(false);
+      }
     } catch (err) {
       setError('❌ Verification failed');
-      setLoading(false);
-    }
-  };
-
-  const grantAccess = async () => {
-    if (!verificationResult || !verificationResult.user) {
-      setError('❌ No user to grant access to');
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const response = await axios.post('http://localhost:5000/api/enrollment/grant-access', {
-        user_id: verificationResult.user.id,
-        user_name: verificationResult.user.name,
-        confidence: verificationResult.confidence,
-        notes: 'Access granted by security'
-      });
-
-      if (response.data.success) {
-        alert(`✅ Access GRANTED to ${verificationResult.user.name}`);
-        resetVerification();
-      }
-    } catch (err) {
-      setError(`❌ ${err.message}`);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const denyAccess = async () => {
-    setLoading(true);
-    try {
-      const userName = verificationResult?.user?.name || 'Unknown';
-      const response = await axios.post('http://localhost:5000/api/enrollment/deny-access', {
-        user_id: verificationResult?.user?.id || null,
-        user_name: userName,
-        confidence: verificationResult?.confidence || 0,
-        notes: 'Access denied by security'
-      });
-
-      if (response.data.success) {
-        alert(`⛔ Access DENIED to ${userName}`);
-        resetVerification();
-      }
-    } catch (err) {
-      setError(`❌ ${err.message}`);
-    } finally {
       setLoading(false);
     }
   };
@@ -182,7 +175,33 @@ function SecurityVerification() {
       {phase === 'camera' && (
         <div className="verification-card">
           <h2>📹 Verify Identity</h2>
-          <p>Position your face in the camera to verify access</p>
+          <p>Live verification only (blink / slight head movement)</p>
+
+          <div style={{ display: 'grid', gap: 10, marginTop: 12, marginBottom: 8 }}>
+            <div>
+              <label style={{ display: 'block', marginBottom: 6, opacity: 0.85 }}>Entry Point</label>
+              <input
+                value={entryPoint}
+                onChange={(e) => setEntryPoint(e.target.value)}
+                placeholder="Main Gate"
+                style={{ width: '100%' }}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', marginBottom: 6, opacity: 0.85 }}>Frames (liveness)</label>
+              <input
+                type="number"
+                min={3}
+                max={10}
+                value={frameCount}
+                onChange={(e) => setFrameCount(e.target.value)}
+                style={{ width: '100%' }}
+              />
+              <small style={{ opacity: 0.75 }}>
+                Recommended: 6 frames. Don’t hold perfectly still.
+              </small>
+            </div>
+          </div>
 
           <div className="camera-section">
             {!cameraActive ? (
@@ -218,7 +237,7 @@ function SecurityVerification() {
                     disabled={loading}
                     className="btn-capture"
                   >
-                    {loading ? '⏳ Verifying...' : '📸 Capture & Verify'}
+                    {loading ? '⏳ Verifying...' : '📸 Verify (Live)'}
                   </button>
                   <button onClick={stopCamera} className="btn-secondary">
                     ❌ Cancel
@@ -235,34 +254,26 @@ function SecurityVerification() {
         <div className="verification-card result-card">
           <h2>📊 Verification Result</h2>
 
-          {verificationResult.match ? (
+          {verificationResult.access_granted ? (
             <div className="result-match">
               <div className="success-icon">✅</div>
-              <h3>Face Matched!</h3>
+              <h3>Identity Verified!</h3>
               <div className="user-info">
-                <p><strong>Name:</strong> {verificationResult.user.name}</p>
-                <p><strong>Email:</strong> {verificationResult.user.email}</p>
-                <p><strong>Unit:</strong> {verificationResult.user.unit}</p>
+                <p><strong>Name:</strong> {verificationResult.identified_user?.name}</p>
+                <p><strong>Email:</strong> {verificationResult.identified_user?.email}</p>
+                <p><strong>Unit:</strong> {verificationResult.identified_user?.unit}</p>
                 <div className="confidence-score">
                   <span>Confidence:</span>
-                  <strong>{Math.round(verificationResult.confidence * 100)}%</strong>
+                  <strong>{Math.round((verificationResult.confidence || 0) * 100)}%</strong>
                 </div>
               </div>
 
               <div className="decision-buttons">
                 <button
-                  onClick={grantAccess}
-                  disabled={loading}
-                  className="btn-grant"
+                  onClick={resetVerification}
+                  className="btn-secondary"
                 >
-                  {loading ? '⏳ Processing...' : '✅ Grant Access'}
-                </button>
-                <button
-                  onClick={denyAccess}
-                  disabled={loading}
-                  className="btn-deny"
-                >
-                  {loading ? '⏳ Processing...' : '⛔ Deny Access'}
+                  🔄 Verify Another
                 </button>
               </div>
             </div>
@@ -270,16 +281,16 @@ function SecurityVerification() {
             <div className="result-no-match">
               <div className="error-icon">❌</div>
               <h3>No Match Found</h3>
-              <p>{verificationResult.message || 'Face not recognized in the system'}</p>
+              <p>{(verificationResult.reason_codes && verificationResult.reason_codes.join(', ')) || 'Face not recognized in the system'}</p>
+
+              {verificationResult.liveness && (
+                <p style={{ opacity: 0.85, marginTop: 8 }}>
+                  <strong>Liveness:</strong> {verificationResult.liveness.is_live ? 'LIVE' : 'NOT LIVE'}
+                  {typeof verificationResult.liveness.score === 'number' ? ` (score: ${verificationResult.liveness.score.toFixed(2)})` : ''}
+                </p>
+              )}
 
               <div className="decision-buttons">
-                <button
-                  onClick={denyAccess}
-                  disabled={loading}
-                  className="btn-deny"
-                >
-                  {loading ? '⏳ Processing...' : '⛔ Deny Access'}
-                </button>
                 <button
                   onClick={resetVerification}
                   className="btn-secondary"

@@ -1,10 +1,5 @@
 import React, { useState } from 'react';
 import './App.css';
-import Dashboard from './Dashboard';
-import LiveVerification from './LiveVerification';
-import AdminPanel from './AdminPanel';
-import Analytics from './Analytics';
-import Settings from './Settings';
 import NewUserEnrollment from './NewUserEnrollment';
 import SecurityVerification from './SecurityVerification';
 import LandingPage from './LandingPage';
@@ -21,22 +16,15 @@ function App() {
             onSelectVerify={() => setCurrentPage('verify')}
           />
         );
-      case 'dashboard':
-        return <Dashboard />;
       case 'enroll':
         return <NewUserEnrollment />;
       case 'verify':
         return <SecurityVerification />;
-      case 'live':
-        return <LiveVerification />;
-      case 'admin':
-        return <AdminPanel />;
-      case 'analytics':
-        return <Analytics />;
-      case 'settings':
-        return <Settings />;
       default:
-        return <Dashboard />;
+        return <LandingPage
+          onSelectEnroll={() => setCurrentPage('enroll')}
+          onSelectVerify={() => setCurrentPage('verify')}
+        />;
     }
   };
 
@@ -57,14 +45,6 @@ function App() {
             <span className="nav-icon">🏠</span>
             <span>Home</span>
           </button>
-
-          <button 
-            className={`nav-item ${currentPage === 'dashboard' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('dashboard')}
-          >
-            <span className="nav-icon">📊</span>
-            <span>Dashboard</span>
-          </button>
           
           <button 
             className={`nav-item ${currentPage === 'enroll' ? 'active' : ''}`}
@@ -80,38 +60,6 @@ function App() {
           >
             <span className="nav-icon">🔒</span>
             <span>Verify Access</span>
-          </button>
-          
-          <button 
-            className={`nav-item ${currentPage === 'live' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('live')}
-          >
-            <span className="nav-icon">📹</span>
-            <span>Live Verification</span>
-          </button>
-          
-          <button 
-            className={`nav-item ${currentPage === 'analytics' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('analytics')}
-          >
-            <span className="nav-icon">📈</span>
-            <span>Analytics</span>
-          </button>
-          
-          <button 
-            className={`nav-item ${currentPage === 'admin' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('admin')}
-          >
-            <span className="nav-icon">👥</span>
-            <span>Admin Panel</span>
-          </button>
-          
-          <button 
-            className={`nav-item ${currentPage === 'settings' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('settings')}
-          >
-            <span className="nav-icon">⚙️</span>
-            <span>Settings</span>
           </button>
         </div>
 

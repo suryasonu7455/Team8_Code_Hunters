@@ -32,17 +32,9 @@ db.init_app(app)
 # Register blueprints
 from routes.auth_routes import auth_bp
 from routes.access_routes import access_bp
-from routes.dashboard_routes import dashboard_bp
-from routes.demo_routes import demo_bp
-from routes.admin_routes import admin_bp
-from routes.enrollment_routes import enrollment_routes
 
 app.register_blueprint(auth_bp, url_prefix='/api/auth')
 app.register_blueprint(access_bp, url_prefix='/api/access')
-app.register_blueprint(enrollment_routes)
-app.register_blueprint(dashboard_bp, url_prefix='/api/dashboard')
-app.register_blueprint(demo_bp, url_prefix='/api/demo')
-app.register_blueprint(admin_bp, url_prefix='/api/admin')
 
 @app.before_request
 def create_tables():
@@ -61,9 +53,7 @@ def home():
         'endpoints': {
             'health': '/api/health',
             'auth': '/api/auth',
-            'access': '/api/access',
-            'dashboard': '/api/dashboard',
-            'demo': '/api/demo'
+            'access': '/api/access'
         }
     }), 200
 
@@ -89,4 +79,6 @@ def server_error(error):
 if __name__ == '__main__':
     print("🚀 Identity Spoofing Detection System Starting...")
     print("📍 Server running on http://localhost:5000")
-    app.run(debug=True, host='0.0.0.0', port=5000)
+    debug_mode = os.getenv('DEBUG_MODE', 'true').lower() in ('1', 'true', 'yes')
+    # Disable the reloader to keep the process stable when launched in the background.
+    app.run(debug=debug_mode, host='0.0.0.0', port=5000, use_reloader=False)

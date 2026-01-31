@@ -1,91 +1,44 @@
-# Identity Spoofing Detection System
-## Hackathon Solution for Gated Community Security
+# Identity Spoofing & Fake Credentials Detection System
 
-A comprehensive, AI-powered identity verification system designed to detect fake credentials, prevent impersonation, and stop credential sharing in residential communities, offices, and campuses.
+## Problem Statement
+Residential societies, campuses, offices, and gated communities rely on identity cards, QR codes, access passes, or mobile-based credentials to grant entry to delivery personnel, vendors, domestic help, and visitors.
 
-### 🎯 Problem Statement
-Gated communities face critical security threats from:
-- **Identity Spoofing**: Fake or cloned credentials used to gain unauthorized access
-- **Impersonation**: Individuals using borrowed or stolen credentials
-- **Credential Sharing**: Credentials shared among multiple people
-- **Manual Verification**: Ineffective, time-consuming access control processes
+However, identity spoofing has emerged as a major security threat, where fake, cloned, borrowed, or shared credentials are misused to gain unauthorized access.
 
-### ✨ Solution Features
+In many real-world scenarios, access verification remains manual or semi-automated, making it ineffective against impersonation and credential misuse. Such breaches pose serious risks related to theft, intrusion, safety violations, and erosion of resident trust.
 
-#### 1. **Face Recognition & Identity Verification**
-- Real-time face detection and embedding extraction
-- Face-to-credential matching using deep learning (FaceNet512)
-- Anti-spoofing detection (photo/mask/video detection)
-- Multi-modal biometric verification
+## Objective
+Design and prototype a smart, privacy-aware identity verification system capable of detecting fake credentials, impersonation attempts, or credential sharing, while ensuring seamless and secure access for legitimate users.
 
-#### 2. **QR Code Validation System**
-- Secure QR code generation with HMAC signatures
-- Tamper detection and verification
-- Expiry management and credential lifecycle
-- Anti-cloning mechanisms
+## Expected Outcome
+- A working prototype that detects or flags identity spoofing or fake credential usage
+- Identity verification logic such as face-to-ID matching (core), credential validation (optional), behavior analysis / anomaly detection (optional)
+- Real-time alerts or logged incidents with timestamps and verification evidence
+- A basic monitoring interface showing valid versus suspicious access attempts (optional but preferred)
+- Explanation of scalability and integration with existing access control or CCTV systems
 
-#### 3. **Anomaly Detection**
-- Behavioral pattern analysis
-- Unusual access time detection
-- Rapid successive access prevention
-- Credential sharing detection (impossible location jumps)
-- Group entry anomaly detection
+## Key Challenges
+- Balancing identity verification with privacy, ethics, and Responsible AI practices
+- Detecting impersonation and credential sharing with minimal false positives
+- Handling real-world constraints such as lighting conditions, camera quality, partial visibility, or occlusion
+- Ensuring fast verification suitable for peak-hour access
+- Designing a cost-effective and deployable solution
 
-#### 4. **Real-Time Monitoring Dashboard**
-- Live access control visualization
-- Security incident tracking
-- Detailed audit logs and evidence
-- High-risk user identification
-- Entry point analytics
+## Evaluation Focus
+Teams are evaluated on detection accuracy, robustness of identity verification logic, quality of the working demo, privacy-aware design, and practicality of real-world deployment.
 
-#### 5. **Privacy & Ethical Design**
-- Privacy-first face embedding storage
-- No raw image storage (embeddings only)
-- Transparent decision explanations
-- Audit trail for compliance
-- Consent-based monitoring
+## One-line Outcome
+Build a smart, privacy-conscious system that prevents identity spoofing and fake credential misuse while ensuring smooth and secure access.
 
-### 🏗️ Architecture
+---
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                     FRONTEND (React Dashboard)              │
-│  • Real-time monitoring interface                           │
-│  • Incident management                                      │
-│  • Analytics & reporting                                    │
-└────────────────────┬────────────────────────────────────────┘
-                     │
-                     ▼
-┌─────────────────────────────────────────────────────────────┐
-│                  BACKEND API (Flask)                        │
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐                 │
-│  │ Auth     │  │ Access   │  │Dashboard │                 │
-│  │ Routes   │  │ Routes   │  │ Routes   │                 │
-│  └──────────┘  └──────────┘  └──────────┘                 │
-└────────────────────┬────────────────────────────────────────┘
-                     │
-        ┌────────────┼────────────┐
-        ▼            ▼            ▼
-    ┌────────┐  ┌────────┐  ┌────────────┐
-    │ Face   │  │QR Code │  │ Anomaly    │
-    │ Recog. │  │Validation│ Detection  │
-    └────────┘  └────────┘  └────────────┘
-        │            │            │
-        └────────────┼────────────┘
-                     ▼
-            ┌──────────────────┐
-            │   Database       │
-            │  (SQLite/Postgres)│
-            └──────────────────┘
-```
+## What This Prototype Delivers (kept minimal)
+- Enroll a new user + store face embedding (no raw image storage)
+- Verify a live face and identify the best match among enrolled users (1:N)
+- Log every verification attempt with timestamp + confidence
+- Flag failed attempts as suspicious with evidence payload (reasons + scores)
 
-### 📊 Key Metrics
-
-- **Face Recognition Accuracy**: > 95% (FaceNet512)
-- **False Positive Rate**: < 5%
-- **Response Time**: < 500ms per verification
-- **Credential Sharing Detection**: > 85% accuracy
-- **System Uptime**: 99.5%
+Note: This repository is intentionally simplified to **enrollment + face verification** (no demo users, no gate/parking demo flows).
 
 ### 🚀 Quick Start
 
@@ -104,8 +57,9 @@ cd identity-spoofing-detection
 **2. Backend Setup**
 ```bash
 cd backend
-python -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+python -m venv .venv
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
 ```
@@ -145,68 +99,27 @@ docker-compose up -d
 ### 📡 API Endpoints
 
 #### Authentication
-- `POST /api/auth/register-user` - Register new resident
-- `POST /api/auth/enroll-face/<user_id>` - Enroll face for user
-- `POST /api/auth/issue-credential/<user_id>` - Issue QR code/credential
+- `POST /api/auth/register-and-enroll` - Register + enroll face (multipart)
+- `POST /api/auth/register-user` - Register user (JSON)
+- `POST /api/auth/enroll-face/<user_id>` - Enroll face for existing user (multipart)
+- `GET /api/auth/list-users` - List users
 
 #### Access Control
-- `POST /api/access/verify-access` - Main verification endpoint
+- `POST /api/access/verify-access` - Verify/identify face (1:N if `user_id` omitted). When `REQUIRE_LIVENESS=true`, send multiple frames via `face_images`.
 - `GET /api/access/access-history/<user_id>` - Get user access history
 - `GET /api/access/access-stats` - Get statistics
 
-#### Dashboard
-- `GET /api/dashboard/overview` - System status
-- `GET /api/dashboard/incidents` - List security incidents
-- `GET /api/dashboard/high-risk-users` - Identify suspicious users
-- `GET /api/dashboard/activity-timeline` - Activity analytics
-
-### 🔐 Security Features
-
-1. **Defense Against Spoofing**
-   - Face liveness detection
-   - Anti-spoofing image analysis
-   - QR code signature verification
-
-2. **Credential Protection**
-   - HMAC-signed QR codes
-   - Expiry management
-   - Usage tracking
-
-3. **Anomaly Detection**
-   - Time-based patterns
-   - Location-based verification
-   - Behavioral analysis
-
-4. **Data Privacy**
-   - Face embeddings instead of raw images
-   - AES encryption for sensitive data
-   - GDPR-compliant audit logs
-
-### 📈 Real-World Deployment
-
-#### Scalability
-- **Multi-Gate Support**: Handle multiple entry points
-- **Load Balancing**: Horizontal scaling with Kubernetes
-- **Database Sharding**: Scale to millions of users
-- **Edge Processing**: Deploy face recognition at entry points
-
-#### Integration
-- **CCTV Integration**: Connect with existing surveillance
-- **Access Control Systems**: Integrate with door locks
-- **Notification Systems**: Real-time alerts (SMS/Email/Push)
-- **Analytics Platforms**: Export to BI tools
-
-#### Cost Optimization
-- Open-source ML models (FaceNet, OpenFace)
-- Lightweight infrastructure requirements
-- Reduced manual supervision costs
-- Lower insurance premiums due to better security
+## Scalability & Integration (short)
+- **CCTV / Camera feeds**: Replace webcam capture with RTSP/IP camera frames at entry points.
+- **Existing access control**: On `ALLOWED`, trigger gate/door relay; on `BLOCKED`, alert guard + log incident.
+- **Performance**: Keep embeddings lightweight; pre-load models; run inference at the edge for low latency.
+- **Privacy**: Store embeddings + audit logs only; rotate logs; role-based access.
 
 ### 🎓 Technical Stack
 
 **Backend**
 - Flask (Web Framework)
-- DeepFace (Face Recognition)
+- OpenCV (Face Recognition)
 - SQLAlchemy (ORM)
 - PostgreSQL (Production Database)
 - Docker (Containerization)
@@ -218,36 +131,7 @@ docker-compose up -d
 - CSS3 (Styling)
 
 **ML/AI**
-- FaceNet512 (Face Embeddings)
-- OpenCV (Image Processing)
-- Scikit-learn (Anomaly Detection)
-
-### 📋 Evaluation Criteria
-
-✅ **Detection Accuracy**
-- Identity spoofing detection: 92%+
-- Credential sharing detection: 85%+
-- Low false positive rate: < 5%
-
-✅ **Working Demo**
-- Live access verification
-- Real-time dashboard
-- Incident management interface
-
-✅ **Privacy Design**
-- No raw image storage
-- Encryption at rest
-- Transparent decision logging
-
-✅ **Deployability**
-- Docker containerization
-- Scalable architecture
-- Integration-ready APIs
-
-✅ **User Experience**
-- Smooth legitimate access
-- Clear alert messages
-- Intuitive monitoring interface
+- OpenCV (Face detection + lightweight embedding)
 
 ### 🔧 Configuration
 
@@ -255,25 +139,27 @@ Edit `backend/.env`:
 ```
 DATABASE_URL=sqlite:///identity_spoofing.db
 FACE_RECOGNITION_THRESHOLD=0.4
-QR_EXPIRY_HOURS=24
 DEBUG_MODE=True
+REQUIRE_LIVENESS=true
 ```
 
 ### 📝 Testing
 
 ```bash
-# Test user registration
-curl -X POST http://localhost:5000/api/auth/register-user \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "John Doe",
-    "email": "john@example.com",
-    "phone": "9876543210",
-    "unit": "A101"
-  }'
+# Test register + enroll (multipart)
+curl -X POST http://localhost:5000/api/auth/register-and-enroll \
+   -F "name=John Doe" \
+   -F "email=john@example.com" \
+   -F "phone=9876543210" \
+   -F "unit=A101" \
+   -F "face_image=@./test.jpg"
 
-# Get dashboard overview
-curl http://localhost:5000/api/dashboard/overview
+# Verify / identify (multipart)
+curl -X POST http://localhost:5000/api/access/verify-access \
+   -F "entry_point=Web" \
+   -F "face_images=@./frame1.jpg" \
+   -F "face_images=@./frame2.jpg" \
+   -F "face_images=@./frame3.jpg"
 ```
 
 ### 🏆 Hackathon Winning Strategy
@@ -313,6 +199,6 @@ This project is created for educational and hackathon purposes.
 
 ---
 
-**Last Updated**: January 2024
-**Version**: 1.0.0
-**Status**: Production Ready
+**Last Updated**: January 2026
+**Version**: 2.0.0 (Simplified Prototype)
+**Status**: Demo Ready

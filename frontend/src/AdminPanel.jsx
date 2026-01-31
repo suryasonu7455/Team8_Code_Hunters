@@ -7,6 +7,7 @@ function AdminPanel() {
   const [showAddUser, setShowAddUser] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [loadError, setLoadError] = useState(null);
   const [newUser, setNewUser] = useState({
     name: '',
     email: '',
@@ -23,14 +24,11 @@ function AdminPanel() {
     try {
       const response = await axios.get('http://localhost:5000/api/admin/users');
       setUsers(response.data.users || []);
+      setLoadError(null);
     } catch (error) {
-      // Demo data for display
-      setUsers([
-        { id: 1, name: 'John Doe', email: 'john@example.com', unit: 'A101', role: 'resident', status: 'active', face_enrolled: true },
-        { id: 2, name: 'Jane Smith', email: 'jane@example.com', unit: 'B205', role: 'resident', status: 'active', face_enrolled: true },
-        { id: 3, name: 'Mike Johnson', email: 'mike@example.com', unit: 'C303', role: 'security', status: 'active', face_enrolled: false },
-        { id: 4, name: 'Sarah Williams', email: 'sarah@example.com', unit: 'A405', role: 'resident', status: 'suspended', face_enrolled: true },
-      ]);
+      setUsers([]);
+      const msg = error?.response?.data?.error || error.message || 'Failed to load users';
+      setLoadError(msg);
     }
   };
 
@@ -72,6 +70,19 @@ function AdminPanel() {
         <p>Manage residents, credentials, and access permissions</p>
       </div>
 
+      {loadError && (
+        <div style={{
+          background: '#fff3f3',
+          border: '1px solid #f3c1c1',
+          color: '#8a1f1f',
+          padding: '10px 12px',
+          borderRadius: 8,
+          marginBottom: 12
+        }}>
+          Couldn’t load users from backend: {loadError}
+        </div>
+      )}
+
       <div className="admin-controls">
         <div className="search-bar">
           <span className="search-icon">🔍</span>
@@ -88,7 +99,17 @@ function AdminPanel() {
       </div>
 
       <div className="users-grid">
-        {filteredUsers.map(user => (
+        {filteredUsers.length === 0 ? (
+          <div style={{
+            gridColumn: '1 / -1',
+            padding: 16,
+            background: 'rgba(255,255,255,0.7)',
+            borderRadius: 12,
+            color: '#444'
+          }}>
+            No users to display yet. Use “Add New User” to create one.
+          </div>
+        ) : filteredUsers.map(user => (
           <div key={user.id} className={`user-card ${user.status}`}>
             <div className="user-card-header">
               <div className="user-avatar">

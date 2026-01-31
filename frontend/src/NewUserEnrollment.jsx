@@ -15,20 +15,11 @@ function NewUserEnrollment({ onSuccess }) {
     name: '',
     email: '',
     phone: '',
-    unit: '',
-    proofType: 'national_id'
+    unit: ''
   });
 
   const [capturedPhoto, setCapturedPhoto] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
-
-  const proofTypes = [
-    { value: 'national_id', label: '🆔 National ID' },
-    { value: 'passport', label: '📕 Passport' },
-    { value: 'license', label: '🚗 Driving License' },
-    { value: 'voter_id', label: '🗳️ Voter ID' },
-    { value: 'employee_card', label: '💼 Employee Card' }
-  ];
 
   useEffect(() => {
     return () => {
@@ -168,13 +159,12 @@ function NewUserEnrollment({ onSuccess }) {
       formDataToSend.append('email', formData.email);
       formDataToSend.append('phone', formData.phone);
       formDataToSend.append('unit', formData.unit);
-      formDataToSend.append('proof_type', formData.proofType);
       formDataToSend.append('face_image', capturedPhoto, 'photo.jpg');
 
       console.log('Submitting enrollment with photo size:', capturedPhoto.size);
 
       const response = await axios.post(
-        'http://localhost:5000/api/enrollment/enroll-new-user',
+        'http://localhost:5000/api/auth/register-and-enroll',
         formDataToSend,
         { 
           headers: { 'Content-Type': 'multipart/form-data' },
@@ -184,7 +174,7 @@ function NewUserEnrollment({ onSuccess }) {
 
       console.log('Enrollment response:', response.data);
 
-      if (response.data.success) {
+      if (response.status === 201 && response.data.user_id) {
         setStep(4); // Success screen
         if (onSuccess) {
           setTimeout(onSuccess, 2000);
@@ -263,17 +253,6 @@ function NewUserEnrollment({ onSuccess }) {
                 onChange={handleInputChange}
                 placeholder="e.g., A-101, Block 2"
               />
-            </div>
-
-            <div className="form-group">
-              <label>Proof Type *</label>
-              <select name="proofType" value={formData.proofType} onChange={handleInputChange}>
-                {proofTypes.map(type => (
-                  <option key={type.value} value={type.value}>
-                    {type.label}
-                  </option>
-                ))}
-              </select>
             </div>
 
             <button
@@ -367,7 +346,6 @@ function NewUserEnrollment({ onSuccess }) {
               <p><strong>Email:</strong> {formData.email}</p>
               <p><strong>Phone:</strong> {formData.phone}</p>
               <p><strong>Unit:</strong> {formData.unit}</p>
-              <p><strong>Proof Type:</strong> {proofTypes.find(t => t.value === formData.proofType)?.label}</p>
             </div>
 
             <div className="review-photo">

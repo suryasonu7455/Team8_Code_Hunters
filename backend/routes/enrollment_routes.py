@@ -12,15 +12,21 @@ enrollment_routes = Blueprint('enrollment', __name__, url_prefix='/api/enrollmen
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif'}
 
 # Simple file-based storage
-USERS_FILE = 'enrolled_users.json'
+BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), os.pardir))
+INSTANCE_DIR = os.path.join(BASE_DIR, 'instance')
+USERS_FILE = os.path.join(INSTANCE_DIR, 'enrolled_users.json')
+LEGACY_USERS_FILE = os.path.join(BASE_DIR, 'enrolled_users.json')
 
 def load_users():
-    if os.path.exists(USERS_FILE):
-        with open(USERS_FILE, 'r') as f:
-            return json.load(f)
+    # Prefer instance/ storage; fall back to legacy path for existing setups.
+    for path in (USERS_FILE, LEGACY_USERS_FILE):
+        if os.path.exists(path):
+            with open(path, 'r') as f:
+                return json.load(f)
     return []
 
 def save_users(users):
+    os.makedirs(INSTANCE_DIR, exist_ok=True)
     with open(USERS_FILE, 'w') as f:
         json.dump(users, f, indent=2)
 
@@ -112,7 +118,7 @@ def enroll_new_user():
 @enrollment_routes.route('/verify-user', methods=['POST'])
 def verify_user():
     """
-    Verify a user's face during access attempt
+    Verify a user's face against their enrolled embedding
     Expects: user_id, face_image (file)
     """
     try:
@@ -125,8 +131,13 @@ def verify_user():
         if not user_id:
             return jsonify({'success': False, 'error': 'User ID required'}), 400
 
-        # Get user from MongoDB
-        user = User.get_by_id(user_id)
+        users = load_users()
+        try:
+            user_id_int = int(user_id)
+        except Exception:
+            return jsonify({'success': False, 'error': 'Invalid user_id'}), 400
+
+        user = next((u for u in users if int(u.get('id', -1)) == user_id_int), None)
         if not user:
             return jsonify({'success': False, 'error': 'User not found'}), 404
 
@@ -141,25 +152,18 @@ def verify_user():
             if verification_embedding is None:
                 return jsonify({'success': False, 'error': 'No face detected in image'}), 400
 
-            # Compare faces
-            stored_embedding = user['face_embedding']
-            match, confidence = compare_faces(verification_embedding, stored_embedding)
+            stored_embedding = user.get('face_embedding')
+            if stored_embedding is None:
+                return jsonify({'success': False, 'error': 'User has no enrolled face'}), 400
 
-            # Log verification attempt
-            verification = Verification.log(
-                user_id=user_id,
-                match=match,
-                confidence=float(confidence),
-                status='pending'
-            )
+            match, confidence = compare_faces(verification_embedding, np.array(stored_embedding))
 
             return jsonify({
                 'success': True,
                 'match': match,
                 'confidence': float(confidence),
-                'verification_id': str(verification['_id']),
                 'user': {
-                    'id': str(user['_id']),
+                    'id': user.get('id'),
                     'name': user['name'],
                     'email': user['email']
                 }
@@ -183,21 +187,26 @@ def search_users():
         if not query:
             return jsonify({'success': False, 'error': 'Search query required'}), 400
 
-        users = User.search(query)
+        users = load_users()
+        query_lower = query.lower()
+        matched = [
+            u for u in users
+            if query_lower in str(u.get('name', '')).lower() or query_lower in str(u.get('email', '')).lower()
+        ]
         return jsonify({
             'success': True,
             'users': [
                 {
-                    '_id': str(user['_id']),
-                    'name': user['name'],
-                    'email': user['email'],
-                    'phone': user['phone'],
-                    'unit': user['unit'],
-                    'proof_type': user['proof_type'],
+                    'id': user.get('id'),
+                    'name': user.get('name'),
+                    'email': user.get('email'),
+                    'phone': user.get('phone'),
+                    'unit': user.get('unit'),
+                    'proof_type': user.get('proof_type'),
                     'status': user.get('status', 'active'),
-                    'enrollment_date': user['enrollment_date'].isoformat() if 'enrollment_date' in user else None
+                    'enrollment_date': user.get('enrollment_date')
                 }
-                for user in users
+                for user in matched
             ]
         }), 200
 
@@ -361,21 +370,11 @@ def get_user_history(user_id):
     Get verification history for a user
     """
     try:
-        history = Verification.get_user_history(user_id)
+        # This demo build does not persist verification history.
         return jsonify({
             'success': True,
             'user_id': user_id,
-            'history': [
-                {
-                    'id': str(v['_id']),
-                    'timestamp': v['timestamp'].isoformat(),
-                    'match': v['match'],
-                    'confidence': v['confidence'],
-                    'status': v['status'],
-                    'notes': v.get('notes', '')
-                }
-                for v in history
-            ]
+            'history': []
         }), 200
 
     except Exception as e:

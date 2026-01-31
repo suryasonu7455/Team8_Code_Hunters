@@ -1,6 +1,8 @@
 .verification-container {
   min-height: 100vh;
-  background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+  background: radial-gradient(900px 520px at 18% 0%, rgba(59, 130, 246, 0.18), transparent 60%),
+    radial-gradient(900px 520px at 92% 10%, rgba(236, 72, 153, 0.12), transparent 55%),
+    linear-gradient(180deg, #0b1020 0%, #070a14 100%);
   padding: 40px 20px;
   display: flex;
   flex-direction: column;
@@ -57,13 +59,13 @@
 }
 
 .verification-card {
-  background: #1e293b;
-  border: 1px solid #334155;
-  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(17, 24, 39, 0.82), rgba(15, 23, 42, 0.64));
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 18px;
   padding: 40px;
   max-width: 700px;
   width: 100%;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
   animation: fadeIn 0.5s;
   color: #f1f5f9;
 }
@@ -254,6 +256,20 @@
   font-weight: 600;
   cursor: pointer;
   transition: all 0.3s;
+}
+
+@media (max-width: 640px) {
+  .verification-container {
+    padding: 28px 14px;
+  }
+
+  .verification-card {
+    padding: 26px 18px;
+  }
+
+  .verification-header h1 {
+    font-size: 30px;
+  }
 }
 
 .btn-primary:hover {

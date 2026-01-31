@@ -62,7 +62,7 @@ echo.
 cd backend
 
 echo Creating virtual environment...
-python -m venv venv
+python -m venv .venv
 if errorlevel 1 (
     echo ❌ Error: Python not found. Please install Python 3.10+
     goto exit
@@ -70,7 +70,7 @@ if errorlevel 1 (
 
 echo.
 echo Activating virtual environment...
-call venv\Scripts\activate.bat
+call .venv\Scripts\activate.bat
 
 echo.
 echo Installing dependencies (this may take 2-3 minutes)...
@@ -84,7 +84,7 @@ echo.
 echo ✅ Backend setup complete!
 echo.
 echo To run the backend:
-echo   1. Run: venv\Scripts\activate.bat
+echo   1. Run: .venv\Scripts\activate.bat
 echo   2. Run: python app.py
 echo   3. Backend will be at http://localhost:5000
 echo.
@@ -136,8 +136,8 @@ echo.
 echo Step 1: Setting up backend...
 echo ────────────────────────────────
 cd backend
-python -m venv venv
-call venv\Scripts\activate.bat
+python -m venv .venv
+call .venv\Scripts\activate.bat
 echo Installing backend dependencies...
 pip install -r requirements.txt
 cd ..
@@ -164,7 +164,7 @@ echo IMPORTANT: You need TWO separate terminals
 echo.
 echo Terminal 1 - Run Backend:
 echo   cd backend
-echo   venv\Scripts\activate.bat
+echo   .venv\Scripts\activate.bat
 echo   python app.py
 echo.
 echo Terminal 2 - Run Frontend:

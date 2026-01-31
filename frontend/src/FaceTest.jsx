@@ -5,7 +5,10 @@ import './FaceTest.css';
 const API_URL = process.env.REACT_APP_API_URL || '/api';
 
 function FaceTest() {
-  const [selectedUser, setSelectedUser] = useState('1');
+  const [users, setUsers] = useState([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState(null);
+  const [selectedUser, setSelectedUser] = useState('');
   const [enrollImage, setEnrollImage] = useState(null);
   const [verifyImage, setVerifyImage] = useState(null);
   const [enrollPreview, setEnrollPreview] = useState(null);
@@ -27,6 +30,35 @@ function FaceTest() {
       stopEnrollCamera();
       stopVerifyCamera();
     };
+  }, []);
+
+  // Load real users for the selector
+  useEffect(() => {
+    const loadUsers = async () => {
+      setUsersLoading(true);
+      setUsersError(null);
+      try {
+        const resp = await axios.get(`${API_URL}/admin/users`);
+        const list = resp?.data?.users || [];
+        setUsers(list);
+
+        if (list.length > 0) {
+          // Preserve selection if still valid, else default to first user
+          const stillValid = selectedUser && list.some(u => String(u.id) === String(selectedUser));
+          if (!stillValid) setSelectedUser(String(list[0].id));
+        } else {
+          setSelectedUser('');
+        }
+      } catch (e) {
+        setUsersError(e?.response?.data?.error || e.message || 'Failed to load users');
+        setUsers([]);
+        setSelectedUser('');
+      } finally {
+        setUsersLoading(false);
+      }
+    };
+    loadUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const startEnrollCamera = async () => {
@@ -199,27 +231,20 @@ function FaceTest() {
       return;
     }
 
+    if (!selectedUser) {
+      setResult({ error: 'Please select a user first' });
+      return;
+    }
+
     setLoading(true);
     setResult(null);
 
     try {
-      // First get user's QR credential
-      const userResp = await axios.get(`${API_URL}/auth/user/${selectedUser}`);
-      const qrData = userResp.data.credentials?.[0]?.qr_code_data;
-
-      if (!qrData) {
-        setResult({ error: 'No credentials found for this user. Issue a credential first.' });
-        setLoading(false);
-        return;
-      }
-
       // Upload image temporarily (for demo, we'll use a data URL)
       const reader = new FileReader();
       reader.onloadend = async () => {
         const payload = {
           user_id: parseInt(selectedUser),
-          credential_type: 'qr_code',
-          qr_data: qrData,
           live_image_path: reader.result, // Base64 image
           entry_point: 'Web Dashboard'
         };
@@ -234,9 +259,7 @@ function FaceTest() {
             details: {
               'Face Match': verification_details.face_match ? '✅' : '❌',
               'Confidence': `${(verification_details.face_confidence * 100).toFixed(1)}%`,
-              'Risk Level': verification_details.risk_level,
-              'Credential Valid': verification_details.credential_valid ? '✅' : '❌',
-              'Behavioral Anomaly': verification_details.behavioral_anomaly ? '⚠️ Yes' : '✅ No'
+              'Credential Valid': verification_details.credential_valid ? '✅' : '❌'
             }
           });
         } catch (error) {
@@ -267,11 +290,24 @@ function FaceTest() {
 
       <div className="user-selector">
         <label>Select User:</label>
-        <select value={selectedUser} onChange={(e) => setSelectedUser(e.target.value)}>
-          <option value="1">User 1 - Rahul Kumar</option>
-          <option value="2">User 2 - Priya Singh</option>
-          <option value="3">User 3 - Security Staff</option>
+        <select
+          value={selectedUser}
+          onChange={(e) => setSelectedUser(e.target.value)}
+          disabled={usersLoading || users.length === 0}
+        >
+          {usersLoading && <option value="">Loading users…</option>}
+          {!usersLoading && users.length === 0 && <option value="">No users found</option>}
+          {!usersLoading && users.map(u => (
+            <option key={u.id} value={String(u.id)}>
+              {u.name} ({u.email})
+            </option>
+          ))}
         </select>
+        {usersError && (
+          <div style={{ marginTop: 8, color: '#b00020', fontSize: 13 }}>
+            Failed to load users: {usersError}
+          </div>
+        )}
       </div>
 
       <div className="test-sections">
